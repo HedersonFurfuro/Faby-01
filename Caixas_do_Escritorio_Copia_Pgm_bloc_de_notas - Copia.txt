@@ -1,0 +1,245 @@
+import os
+import tkinter as tk
+from tkinter import messagebox, simpledialog, Toplevel
+import pandas as pd
+
+# Nome do arquivo Excel
+ARQUIVO_EXCEL = "caixas_dados.xlsx"
+
+class SistemaCaixasExcel:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Controle de Caixas com Excel (1 a 80)")
+        self.root.geometry("900x720")
+        
+        # Carrega os dados salvos do Excel ou inicia um dicionário vazio
+        self.dados_caixas = self.carregar_dados_excel()
+        
+        # --- ÁREA DE BUSCA ---
+        frame_busca = tk.Frame(root, pady=10)
+        frame_busca.pack(fill=tk.X, padx=10)
+        
+        lbl_busca = tk.Label(frame_busca, text="Buscar no conteúdo:", font=("Arial", 10, "bold"))
+        lbl_busca.pack(side=tk.LEFT, padx=5)
+        
+        self.entry_busca = tk.Entry(frame_busca, font=("Arial", 11), width=30)
+        self.entry_busca.pack(side=tk.LEFT, padx=5)
+        
+        self.entry_busca.bind("<Return>", lambda event: self.buscar_palavra())
+        
+        btn_buscar = tk.Button(frame_busca, text="🔍 Buscar", bg="#cff4fc", font=("Arial", 9, "bold"), command=self.buscar_palavra)
+        btn_buscar.pack(side=tk.LEFT, padx=5)
+        
+        btn_limpar = tk.Button(frame_busca, text="❌ Limpar Busca", bg="#f8d7da", font=("Arial", 9), command=self.limpar_busca)
+        btn_limpar.pack(side=tk.LEFT, padx=5)
+        
+        titulo = tk.Label(root, text="Clique em uma caixa (1 a 80) para gerenciar ou visualizar:", font=("Arial", 11, "bold"), fg="#495057")
+        titulo.pack(pady=5)
+        
+        # Frame com barra de rolagem para os botões
+        container = tk.Frame(root)
+        container.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+        
+        self.canvas = tk.Canvas(container)
+        scrollbar = tk.Scrollbar(container, orient="vertical", command=self.canvas.yview)
+        self.scrollable_frame = tk.Frame(self.canvas)
+        
+        self.scrollable_frame.bind(
+            "<Configure>",
+            lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        )
+        
+        self.canvas.create_window((0, 0), window=self.scrollable_frame, anchor="nw")
+        self.canvas.configure(yscrollcommand=scrollbar.set)
+        
+        self.canvas.pack(side="left", fill=tk.BOTH, expand=True)
+        scrollbar.pack(side="right", fill="y")
+        
+        self.botoes = {}
+        
+        # Criação dos 80 botões (Ajustado para 10 por linha)
+        for i in range(1, 81):
+            linha = (i - 1) // 10   # Alterado de 8 para 10
+            coluna = (i - 1) % 10   # Alterado de 8 para 10
+            btn = tk.Button(
+                self.scrollable_frame, 
+                text="", 
+                width=10, 
+                height=3, 
+                command=lambda num=i: self.clique_botao_caixa(num)
+            )
+            btn.grid(row=linha, column=coluna, padx=5, pady=5)
+            self.botoes[i] = btn
+            self.atualizar_visual_botao(i)
+
+
+    def carregar_dados_excel(self):
+        if os.path.exists(ARQUIVO_EXCEL):
+            try:
+                df = pd.read_excel(ARQUIVO_EXCEL)
+                return dict(zip(df["Caixa"].astype(int), df["Conteudo"].astype(str)))
+            except Exception as e:
+                messagebox.showerror("Erro", f"Erro ao ler arquivo Excel: {e}")
+                return {}
+        return {}
+
+    def salvar_dados_excel(self):
+        try:
+            caixas_ordenadas = sorted(self.dados_caixas.keys())
+            conteudos_ordenados = [self.dados_caixas[c] for c in caixas_ordenadas]
+            
+            df = pd.DataFrame({
+                "Caixa": caixas_ordenadas,
+                "Conteudo": conteudos_ordenados
+            })
+            df.to_excel(ARQUIVO_EXCEL, index=False)
+        except Exception as e:
+            messagebox.showerror("Erro ao Salvar", f"Não foi possível atualizar o Excel:\n{e}\n\nVerifique se o arquivo está aberto!")
+
+    def buscar_palavra(self):
+        termo = self.entry_busca.get().strip().lower()
+        if not termo:
+            messagebox.showwarning("Aviso", "Por favor, digite alguma palavra para buscar.")
+            return
+            
+        encontrados = 0
+        for numero in range(1, 81):
+            conteudo = self.dados_caixas.get(numero, "").lower()
+            if termo in conteudo and conteudo != "":
+                self.botoes[numero].config(bg="#bfe5ec")
+                encontrados += 1
+            else:
+                self.atualizar_visual_botao(numero)
+                
+        if encontrados == 0:
+            messagebox.showinfo("Busca", f"Nenhuma caixa contém o termo '{termo}'.")
+        else:
+            messagebox.showinfo("Busca", f"Busca concluída! Encontrada(s) {encontrados} caixa(s) correspondente(s).")
+
+    def limpar_busca(self):
+        self.entry_busca.delete(0, tk.END)
+        for i in range(1, 81):
+            self.atualizar_visual_botao(i)
+
+    def clique_botao_caixa(self, numero):
+        conteudo_atual = self.dados_caixas.get(numero)
+        if conteudo_atual:
+            self.abrir_menu_opcoes(numero)
+        else:
+            self.cadastrar_caixa(numero)
+
+    def abrir_menu_opcoes(self, numero):
+        menu_janela = Toplevel(self.root)
+        menu_janela.title(f"Caixa {numero}")
+        
+        # --- CENTRALIZAÇÃO DA JANELA ---
+        largura = 300
+        altura = 180
+        
+        # Obtém as dimensões da tela do computador
+        largura_tela = menu_janela.winfo_screenwidth()
+        altura_tela = menu_janela.winfo_screenheight()
+        
+        # Calcula a posição X e Y para ficar no centro
+        pos_x = (largura_tela // 2) - (largura // 2)
+        pos_y = (altura_tela // 2) - (altura // 2)
+        
+        # Define a geometria com a posição calculada
+        menu_janela.geometry(f"{largura}x{altura}+{pos_x}+{pos_y}")
+        # -------------------------------
+
+        menu_janela.resizable(False, False)
+        menu_janela.transient(self.root)
+        menu_janela.grab_set()
+
+        lbl = tk.Label(menu_janela, text=f"O que deseja fazer com a Caixa {numero}?", font=("Arial", 10, "bold"))
+        lbl.pack(pady=12)
+
+        tk.Button(menu_janela, text="👁️ Visualizar Conteúdo", width=22, bg="#e2e3e5", command=lambda: self.visualizar_conteudo(numero, menu_janela)).pack(pady=3)
+        tk.Button(menu_janela, text="✏️ Alterar Conteúdo", width=22, bg="#cff4fc", command=lambda: self.alterar_caixa(numero, menu_janela)).pack(pady=3)
+        tk.Button(menu_janela, text="🗑️ Deletar Conteúdo", width=22, bg="#f8d7da", command=lambda: self.deletar_caixa(numero, menu_janela)).pack(pady=3)
+
+
+    def visualizar_conteudo(self, numero, janela_pai):
+        conteudo = self.dados_caixas.get(numero, "")
+        janela_pai.destroy()
+        
+        janela_vis = Toplevel(self.root)
+        janela_vis.title(f"Conteúdo da Caixa {numero}")
+        
+        # --- ALTERADO: Janela com o dobro do tamanho original (800x500) ---
+        janela_vis.geometry("800x500")
+        janela_vis.configure(bg="#e9ecef")
+        janela_vis.transient(self.root)
+        janela_vis.grab_set()
+
+        # Criação de um Scrollbar caso o texto ultrapasse a tela
+        scroll_txt = tk.Scrollbar(janela_vis)
+        scroll_txt.pack(side=tk.RIGHT, fill=tk.Y)
+
+        txt_box = tk.Text(
+            janela_vis, 
+            wrap="word", 
+            font=("Arial", 16, "bold"), # Fonte aumentada para se adequar ao novo tamanho
+            bg="#e9ecef",
+            fg="#212529",
+            bd=0,
+            padx=20, 
+            pady=20,
+            yscrollcommand=scroll_txt.set
+        )
+        txt_box.insert("1.0", conteudo)
+        txt_box.config(state="disabled")
+        txt_box.pack(fill=tk.BOTH, expand=True)
+        
+        scroll_txt.config(command=txt_box.yview)
+
+        tk.Button(janela_vis, text="Fechar", command=janela_vis.destroy, width=15, font=("Arial", 10, "bold")).pack(pady=15)
+
+    def cadastrar_caixa(self, numero):
+        novo_valor = simpledialog.askstring("Cadastrar Caixa", f"Digite o conteúdo para a Caixa {numero}:", parent=self.root)
+        if novo_valor and novo_valor.strip():
+            self.dados_caixas[numero] = novo_valor.strip()
+            self.salvar_dados_excel()
+            self.atualizar_visual_botao(numero)
+            messagebox.showinfo("Sucesso", f"Caixa {numero} salva no Excel!", parent=self.root)
+
+    def alterar_caixa(self, numero, janela_pai):
+        conteudo_atual = self.dados_caixas.get(numero)
+        novo_valor = simpledialog.askstring("Alterar Conteúdo", f"Novo conteúdo para a Caixa {numero}:", initialvalue=conteudo_atual, parent=janela_pai)
+        
+        if novo_valor and novo_valor.strip():
+            self.dados_caixas[numero] = novo_valor.strip()
+            self.salvar_dados_excel()
+            self.atualizar_visual_botao(numero)
+            janela_pai.destroy()
+            messagebox.showinfo("Sucesso", f"Caixa {numero} alterada no Excel!", parent=self.root)
+        else:
+            janela_pai.destroy()
+
+    def deletar_caixa(self, numero, janela_pai):
+        confirmar = messagebox.askyesno("Deletar", f"Tem certeza que deseja apagar o conteúdo da Caixa {numero}?", parent=janela_pai)
+        if confirmar:
+            del self.dados_caixas[numero]
+            self.salvar_dados_excel()
+            self.atualizar_visual_botao(numero)
+            janela_pai.destroy()
+            messagebox.showinfo("Sucesso", f"Caixa {numero} removida do Excel!", parent=self.root)
+        else:
+            janela_pai.destroy()
+
+    def atualizar_visual_botao(self, numero):
+        btn = self.botoes[numero]
+        if numero in self.dados_caixas:
+            texto_resumo = self.dados_caixas[numero]
+            if len(texto_resumo) > 10:
+                texto_resumo = texto_resumo[:8] + ".."
+            # Alterado de '#d4edda' (verde) para '#fff3cd' (amarelo claro)
+            btn.config(text=f"Caixa {numero}\n({texto_resumo})", bg="#fff3cd", font=("Arial", 9, "bold"))
+        else:
+            btn.config(text=f"Caixa {numero}\n[Vazia]", bg="#f0f0f0", font=("Arial", 9))
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = SistemaCaixasExcel(root)
+    root.mainloop()
